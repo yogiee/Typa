@@ -217,7 +217,7 @@ enum MarkdownEngine {
         guard trimmed.contains("-") && trimmed.contains("|") else { return false }
         // Each cell in a separator row matches :?-+:?  with optional surrounding spaces
         // The full row matches pipe-delimited cells of that form.
-        return trimmed.hasMatch(pattern: "^\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?$")
+        return trimmed.hasMatch(pattern: "^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)+\\|?$")
     }
 
     private static func parseTableRow(_ line: String) -> [String] {

@@ -165,11 +165,108 @@ final class ActiveLineTextView: NSTextView {
     var activeLineRect: CGRect = .zero
     var activeLineColor: NSColor = .clear
 
+    // Caret height, set by applyStyle. AppKit sizes the insertion indicator to
+    // the full line fragment (lineHeight × multiplier); the clamp shrinks it to
+    // visual text height (cap→descender), centered vertically in the fragment
+    // and nudged 1pt right so it doesn't touch the preceding glyph's ink.
+    var caretHeight: CGFloat = 0
+
+    // Since macOS 14 the caret is an AppKit-managed NSTextInsertionIndicator
+    // subview with no size API (drawInsertionPoint is no longer called), so we
+    // re-clamp its frame whenever AppKit positions it.
+    private var caretObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
+    private var isClampingCaret = false
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard activeLineRect.height > 0, activeLineRect.intersects(rect) else { return }
         activeLineColor.setFill()
         activeLineRect.fill()
+    }
+
+    // MARK: Caret sizing
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        guard subview is NSTextInsertionIndicator else { return }
+        caretObservations[ObjectIdentifier(subview)] = subview.observe(\.frame) { [weak self] indicator, _ in
+            MainActor.assumeIsolated {
+                self?.clampCaret(indicator)
+            }
+        }
+        clampCaret(subview)
+    }
+
+    override func willRemoveSubview(_ subview: NSView) {
+        caretObservations.removeValue(forKey: ObjectIdentifier(subview))
+        super.willRemoveSubview(subview)
+    }
+
+    private func clampCaret(_ indicator: NSView) {
+        guard !isClampingCaret, caretHeight > 0 else { return }
+        let f = indicator.frame
+        guard f.height > caretHeight + 0.5 else { return }
+        isClampingCaret = true
+        indicator.frame = NSRect(x: f.minX + 1,
+                                 y: f.minY + (f.height - caretHeight) / 2,
+                                 width: f.width, height: caretHeight)
+        isClampingCaret = false
+    }
+
+    // MARK: Active-line highlight (visual fragment)
+
+    func refreshActiveLineHighlight() {
+        let frame = caretFragmentRect()
+        let prev  = activeLineRect
+        activeLineColor = (effectiveAppearance.name == .darkAqua
+            ? NSColor.white.withAlphaComponent(0.04)
+            : NSColor.black.withAlphaComponent(0.035))
+        activeLineRect = frame.height > 0 ? frame : .zero
+        // Repaint both the old and new highlight rows so the previous one
+        // is cleared and the new one drawn.
+        if prev.height  > 0 { setNeedsDisplay(prev) }
+        if frame.height > 0 { setNeedsDisplay(frame) }
+    }
+
+    // Document-space rect (full editor width) of the single visual line
+    // fragment containing the caret. A wrapped logical line highlights only
+    // the fragment the caret is on, not the union of all its fragments.
+    private func caretFragmentRect() -> CGRect {
+        guard let lm = layoutManager, let tc = textContainer else { return .zero }
+        let src   = string as NSString
+        let inset = textContainerInset.height
+        let caret = selectedRange().location
+
+        func fullWidth(_ r: CGRect) -> CGRect {
+            r.height > 0
+                ? CGRect(x: 0, y: r.minY + inset, width: bounds.width, height: r.height)
+                : .zero
+        }
+
+        // Empty document, or caret on the phantom line after a trailing
+        // newline: no glyph exists there — the extra line fragment is the
+        // ground truth (a line-index × lineHeight formula drifts by one row
+        // per soft wrap above the caret).
+        if src.length == 0
+            || (caret >= src.length && src.character(at: src.length - 1) == 0x0A) {
+            lm.ensureLayout(for: tc)
+            return fullWidth(lm.extraLineFragmentRect)
+        }
+
+        // Caret at document end without trailing newline → last glyph's
+        // fragment. At a soft-wrap boundary the caret's character index maps
+        // to the FIRST glyph of the next fragment, but with upstream affinity
+        // AppKit draws the caret at the END of the previous fragment — follow
+        // it. Never step back across a hard newline.
+        var charIdx = caret
+        if caret >= src.length
+            || (selectionAffinity == .upstream && caret > 0
+                && src.character(at: caret - 1) != 0x0A) {
+            charIdx = caret - 1
+        }
+        let gi = lm.glyphIndexForCharacter(at: charIdx)
+        guard gi < lm.numberOfGlyphs else { return .zero }
+        return fullWidth(lm.lineFragmentRect(forGlyphAt: gi, effectiveRange: nil))
     }
 }
 
@@ -357,6 +454,12 @@ struct EditorNSTextView: NSViewRepresentable {
         ps.minimumLineHeight = lh
         ps.maximumLineHeight = lh
         tv.defaultParagraphStyle = ps
+
+        if let alt = tv as? ActiveLineTextView {
+            // Visual text height: cap line to descender. Centering happens in
+            // the clamp, against the indicator's own fragment-height frame.
+            alt.caretHeight = font.capHeight - font.descender
+        }
 
         guard let ts = tv.textStorage else { return }
         let r = NSRange(location: 0, length: ts.length)
@@ -667,9 +770,7 @@ struct EditorNSTextView: NSViewRepresentable {
                 self.emitLineCenters()
                 // Refresh the active-line highlight so it tracks the new
                 // line height immediately (e.g. when multiplier changes).
-                if let tv = self.textView {
-                    self.updateActiveLineHighlight(tv, line: self.activeLine)
-                }
+                (self.textView as? ActiveLineTextView)?.refreshActiveLineHighlight()
             }
         }
 
@@ -685,7 +786,7 @@ struct EditorNSTextView: NSViewRepresentable {
             activeLine  = line
             parent.onCaretLineChange?(line, count)
             if parent.focusMode { parent.applyFocusMode(tv, activeLine: line) }
-            updateActiveLineHighlight(tv, line: line)
+            (tv as? ActiveLineTextView)?.refreshActiveLineHighlight()
         }
 
         // MARK: Line centers (layout-manager ground truth)
@@ -747,86 +848,5 @@ struct EditorNSTextView: NSViewRepresentable {
             return centers
         }
 
-        // MARK: Active-line highlight (wrap-aware)
-
-        private func updateActiveLineHighlight(_ tv: NSTextView, line: Int) {
-            guard let alt = tv as? ActiveLineTextView else { return }
-
-            let frame = activeLineRect(tv, line: line)
-            let prev  = alt.activeLineRect
-
-            alt.activeLineColor = (tv.effectiveAppearance.name == .darkAqua
-                ? NSColor.white.withAlphaComponent(0.04)
-                : NSColor.black.withAlphaComponent(0.035))
-            alt.activeLineRect = frame.height > 0 ? frame : .zero
-            // Repaint both the old and new highlight rows so the previous one
-            // is cleared and the new one drawn.
-            if prev.height > 0 { tv.setNeedsDisplay(prev) }
-            if frame.height > 0 { tv.setNeedsDisplay(frame) }
-        }
-
-        private func activeLineRect(_ tv: NSTextView, line: Int) -> CGRect {
-            let lh  = DesignTokens.lineHeight(for: parent.fontSize,
-                                                fontName: parent.fontName,
-                                                multiplier: parent.lineHeightMultiplier)
-            let top = tv.textContainerInset.height
-
-            // Compute char range for the active logical line
-            let lines = (tv.string as NSString).components(separatedBy: "\n")
-            guard line >= 0 && line < lines.count else { return .zero }
-            var startPos = 0
-            for i in 0..<line {
-                startPos += (lines[i] as NSString).length + 1
-            }
-            let lineLen = (lines[line] as NSString).length
-            let lineCharRange = NSRange(location: startPos, length: lineLen)
-
-            // Cursor is on the phantom empty line that follows a trailing newline.
-            // No glyph exists for it — lm.glyphIndexForCharacter would return the
-            // preceding \n glyph (same line as the previous row), making activeLineDocY
-            // point one row too high and corrupting the drift calculation. Use the
-            // direct formula instead so drift = 0 for this case.
-            let src = tv.string as NSString
-            if startPos >= src.length {
-                return CGRect(x: 0, y: top + CGFloat(line) * lh,
-                              width: tv.bounds.width, height: lh)
-            }
-
-            // Try the layout manager for an accurate union rect across wrapped fragments
-            if let lm = tv.layoutManager, lm.numberOfGlyphs > 0 {
-                let glyphRange = lm.glyphRange(forCharacterRange: lineCharRange,
-                                                actualCharacterRange: nil)
-                var totalRect: CGRect = .null
-                var g = glyphRange.location
-                let upper = max(glyphRange.upperBound, g + 1)
-
-                if glyphRange.length == 0 {
-                    // Empty logical line — query the line fragment directly
-                    let glyphIdx = lm.glyphIndexForCharacter(at: min(startPos,
-                                                                      max(0, src.length - 1)))
-                    if glyphIdx != NSNotFound {
-                        totalRect = lm.lineFragmentRect(forGlyphAt: glyphIdx, effectiveRange: nil)
-                    }
-                } else {
-                    while g < upper {
-                        var eff = NSRange(location: 0, length: 0)
-                        let r = lm.lineFragmentRect(forGlyphAt: g, effectiveRange: &eff)
-                        totalRect = totalRect.isNull ? r : totalRect.union(r)
-                        if eff.upperBound > g { g = eff.upperBound } else { break }
-                    }
-                }
-
-                if !totalRect.isNull {
-                    return CGRect(x: 0,
-                                  y: totalRect.minY + top,
-                                  width: tv.bounds.width,
-                                  height: totalRect.height)
-                }
-            }
-
-            // Fallback: fixed-height calculation (no wrap awareness)
-            return CGRect(x: 0, y: top + CGFloat(line) * lh,
-                          width: tv.bounds.width, height: lh)
-        }
     }
 }
