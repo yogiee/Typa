@@ -241,6 +241,12 @@ struct CodeEditorNSTextView: NSViewRepresentable {
         ps.maximumLineHeight = lh
         tv.defaultParagraphStyle = ps
 
+        if let alt = tv as? ActiveLineTextView {
+            // Visual text height: cap line to descender. Centering happens in
+            // the clamp, against the indicator's own fragment-height frame.
+            alt.caretHeight = font.capHeight - font.descender
+        }
+
         guard let ts = tv.textStorage else { return }
         let r = NSRange(location: 0, length: ts.length)
         ts.beginEditing()
@@ -389,9 +395,7 @@ struct CodeEditorNSTextView: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 self.emitLineCenters()
-                if let tv = self.textView {
-                    self.updateActiveLineHighlight(tv, line: self.activeLine)
-                }
+                (self.textView as? ActiveLineTextView)?.refreshActiveLineHighlight()
             }
         }
 
@@ -404,7 +408,7 @@ struct CodeEditorNSTextView: NSViewRepresentable {
             let count   = tv.string.components(separatedBy: "\n").count
             activeLine  = line
             parent.onCaretLineChange?(line, count)
-            updateActiveLineHighlight(tv, line: line)
+            (tv as? ActiveLineTextView)?.refreshActiveLineHighlight()
         }
 
         // MARK: Line centers (layout-manager ground truth)
@@ -461,69 +465,5 @@ struct CodeEditorNSTextView: NSViewRepresentable {
             return centers
         }
 
-        // MARK: Active-line highlight (wrap-aware)
-
-        // Painted in ActiveLineTextView.drawBackground — no CALayer, so the
-        // text view stays non-layer-backed and repaints text shifted by edits
-        // (the "invisible line on Return" bug).
-        private func updateActiveLineHighlight(_ tv: NSTextView, line: Int) {
-            guard let alt = tv as? ActiveLineTextView else { return }
-
-            let frame = activeLineRect(tv, line: line)
-            let prev  = alt.activeLineRect
-
-            alt.activeLineColor = (tv.effectiveAppearance.name == .darkAqua
-                ? NSColor.white.withAlphaComponent(0.04)
-                : NSColor.black.withAlphaComponent(0.035))
-            alt.activeLineRect = frame.height > 0 ? frame : .zero
-            if prev.height > 0 { tv.setNeedsDisplay(prev) }
-            if frame.height > 0 { tv.setNeedsDisplay(frame) }
-        }
-
-        private func activeLineRect(_ tv: NSTextView, line: Int) -> CGRect {
-            let lh  = DesignTokens.lineHeight(for: parent.fontSize,
-                                                fontName: parent.fontName,
-                                                multiplier: parent.lineHeightMultiplier)
-            let top = tv.textContainerInset.height
-
-            let lines = (tv.string as NSString).components(separatedBy: "\n")
-            guard line >= 0 && line < lines.count else { return .zero }
-            var startPos = 0
-            for i in 0..<line {
-                startPos += (lines[i] as NSString).length + 1
-            }
-            let lineLen = (lines[line] as NSString).length
-            let lineCharRange = NSRange(location: startPos, length: lineLen)
-
-            if let lm = tv.layoutManager, lm.numberOfGlyphs > 0 {
-                let glyphRange = lm.glyphRange(forCharacterRange: lineCharRange,
-                                                actualCharacterRange: nil)
-                var totalRect: CGRect = .null
-                if glyphRange.length == 0 {
-                    let glyphIdx = lm.glyphIndexForCharacter(at: min(startPos,
-                                                                      max(0, (tv.string as NSString).length - 1)))
-                    if glyphIdx != NSNotFound {
-                        totalRect = lm.lineFragmentRect(forGlyphAt: glyphIdx, effectiveRange: nil)
-                    }
-                } else {
-                    var g = glyphRange.location
-                    let upper = glyphRange.upperBound
-                    while g < upper {
-                        var eff = NSRange(location: 0, length: 0)
-                        let r = lm.lineFragmentRect(forGlyphAt: g, effectiveRange: &eff)
-                        totalRect = totalRect.isNull ? r : totalRect.union(r)
-                        if eff.upperBound > g { g = eff.upperBound } else { break }
-                    }
-                }
-                if !totalRect.isNull {
-                    return CGRect(x: 0,
-                                  y: totalRect.minY + top,
-                                  width: tv.bounds.width,
-                                  height: totalRect.height)
-                }
-            }
-            return CGRect(x: 0, y: top + CGFloat(line) * lh,
-                          width: tv.bounds.width, height: lh)
-        }
     }
 }

@@ -21,6 +21,22 @@
         <language>en</language>
 
         <item>
+            <title>Version 0.6.8</title>
+            <sparkle:releaseNotesLink>
+                https://github.com/yogiee/Typa/releases/tag/v0.6.8
+            </sparkle:releaseNotesLink>
+            <pubDate>Fri, 10 Jul 2026 00:00:00 +0000</pubDate>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/yogiee/Typa/releases/download/v0.6.8/Typa-0.6.8.dmg"
+                sparkle:version="21"
+                sparkle:shortVersionString="0.6.8"
+                sparkle:edSignature="drgfUoJsUPPPGMdHzDKFQSudgQY5ErO0BGWa0n0IjYnUGqufMTGxkEVxZB4x1D7eVF0P5PAlYCNmJz2JQhY0BA=="
+                length="3711691"
+                type="application/octet-stream" />
+        </item>
+
+        <item>
             <title>Version 0.6.7</title>
             <sparkle:releaseNotesLink>
                 https://github.com/yogiee/Typa/releases/tag/v0.6.7
