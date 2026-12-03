@@ -112,6 +112,19 @@ enum DesignTokens {
     static let shadowSm = Color.black.opacity(0.04)
     static let shadowMd = Color.black.opacity(0.08)
     static let shadowLg = Color.black.opacity(0.18)
+
+    // MARK: Floating surfaces (find bar)
+
+    // A floating panel must read as raised above the editor. In dark mode the
+    // base surfaces sit within a few levels of each other (#1b1d20 vs pane
+    // #1d1f22) and a 18% black shadow vanishes on near-black, so the float
+    // gets a clearly lighter surface and a much denser shadow there.
+    static func bgFloat(_ colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color(hex: 0x2b2e33) : Color(hex: 0xfbfaf6)
+    }
+    static func shadowFloat(_ colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.black.opacity(0.55) : shadowLg
+    }
 }
 
 // MARK: - Accent colors

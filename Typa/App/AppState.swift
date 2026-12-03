@@ -97,7 +97,6 @@ struct AppSettings {
     var splitOrientation: SplitOrientation = .vertical
     var focusMode: Bool = false
     var showLineNumbers: Bool = true
-    var smartPaste: Bool = true
     var mdDefault: MdMode = .read
     var syncScroll: Bool = true
     var accent: AccentName = .teal
@@ -116,7 +115,6 @@ extension AppSettings: RawRepresentable {
             "splitOrientation":     splitOrientation.rawValue,
             "focusMode":            focusMode,
             "showLineNumbers":      showLineNumbers,
-            "smartPaste":           smartPaste,
             "mdDefault":            mdDefault.rawValue,
             "syncScroll":           syncScroll,
             "accent":               accent.rawValue
@@ -147,7 +145,6 @@ extension AppSettings: RawRepresentable {
         splitOrientation     = (d["splitOrientation"] as? String).flatMap(SplitOrientation.init) ?? def.splitOrientation
         focusMode            = d["focusMode"] as? Bool                                  ?? def.focusMode
         showLineNumbers      = d["showLineNumbers"] as? Bool                            ?? def.showLineNumbers
-        smartPaste           = d["smartPaste"] as? Bool                                 ?? def.smartPaste
         mdDefault            = (d["mdDefault"] as? String).flatMap(MdMode.init)         ?? def.mdDefault
         syncScroll           = d["syncScroll"] as? Bool                                 ?? def.syncScroll
         accent               = (d["accent"] as? String).flatMap(AccentName.init)        ?? def.accent
@@ -184,7 +181,6 @@ final class AppState {
     /// markdown preview observes this counter so repeated clicks on the
     /// same heading still trigger a scroll.
     var anchorJumpCounter: Int = 0
-    var smartPasteToast: String? = nil
 
     // MARK: Settings
     var settings: AppSettings = AppState.loadSettings() {
@@ -762,13 +758,6 @@ final class AppState {
     func toggleMdMode() {
         guard isMd else { return }
         activeMdMode = activeMdMode == .read ? .split : .read
-    }
-
-    func showSmartPasteToast(_ label: String) {
-        smartPasteToast = label
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
-            self?.smartPasteToast = nil
-        }
     }
 
     // MARK: Export

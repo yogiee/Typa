@@ -177,6 +177,59 @@ final class ActiveLineTextView: NSTextView {
     private var caretObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
     private var isClampingCaret = false
 
+    // MARK: Focus on appear
+
+    // SwiftUI never makes a wrapped NSView first responder, so a freshly shown
+    // editor (launch, ⌘N, opening a file, switching tabs, entering split mode)
+    // would otherwise need a click before it accepts typing. Each tab builds a
+    // new editor (`.id(file.id)`), so this one hook covers all of those paths.
+    // SwiftUI parks first responder on its hosting view by default, so the
+    // only thing we must not take focus from is another text input — the
+    // find field or quick switcher (their field editors are NSTextViews).
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, isEditable else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let win = self.window else { return }
+            let current = win.firstResponder
+            if current === self { return }
+            if current is NSTextView || current is NSTextField { return }
+            win.makeFirstResponder(self)
+        }
+    }
+
+    // MARK: Cursor under floating overlays
+
+    // As first responder, NSTextView sets the I-beam on every mouseMoved
+    // anywhere inside its visible rect — including where SwiftUI content
+    // (find bar, quick switcher) floats on top of it, so their buttons showed
+    // a text cursor. Hit-test first: if something else is on top, hand the
+    // cursor to it (arrow for buttons/backgrounds; real text inputs keep
+    // their own I-beam).
+    private func overlayOnTop(_ event: NSEvent) -> NSView? {
+        guard let content = window?.contentView else { return nil }
+        let p = content.superview?.convert(event.locationInWindow, from: nil)
+            ?? event.locationInWindow
+        guard let hit = content.hitTest(p) else { return nil }
+        return (hit === self || hit.isDescendant(of: self)) ? nil : hit
+    }
+
+    private func claimCursor(for hit: NSView) {
+        if !(hit is NSTextField || hit is NSTextView) { NSCursor.arrow.set() }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let hit = overlayOnTop(event) { claimCursor(for: hit); return }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if let hit = overlayOnTop(event) { claimCursor(for: hit); return }
+        super.cursorUpdate(with: event)
+    }
+
+    // MARK: Active-line drawing
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         guard activeLineRect.height > 0, activeLineRect.intersects(rect) else { return }
