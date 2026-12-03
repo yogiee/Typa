@@ -122,11 +122,6 @@ private struct EditorTab: View {
                 Toggle("Focus mode", isOn: $settings.focusMode)
                     .help("Dim everything except the active line")
             }
-
-            Section("Editing") {
-                Toggle("Smart paste", isOn: $settings.smartPaste)
-                    .help("Auto-detect URLs and code blocks when pasting")
-            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

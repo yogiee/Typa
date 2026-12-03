@@ -136,10 +136,6 @@ struct TitleBarView: View {
                 }
             }
             .frame(height: 36)
-
-            if appState.settings.smartPaste {
-                smartPasteChip
-            }
         }
         .background(DesignTokens.bgTab(colorScheme))
     }
@@ -282,27 +278,5 @@ struct TitleBarView: View {
         }
         .buttonStyle(.plain)
         .help(help)
-    }
-
-    private var smartPasteChip: some View {
-        Button {
-            appState.showSmartPasteToast("URL → markdown link")
-        } label: {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(appState.accentColor)
-                    .frame(width: 5, height: 5)
-                Text("smart paste")
-                    .font(DesignTokens.font(12))
-                    .foregroundStyle(DesignTokens.fgSoft(colorScheme))
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(DesignTokens.bg(colorScheme))
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(DesignTokens.line(colorScheme), lineWidth: 0.5))
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 8)
     }
 }

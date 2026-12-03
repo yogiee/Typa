@@ -38,14 +38,6 @@ struct MarkdownSplitView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomTrailing) {
-            if let toast = appState.smartPasteToast {
-                smartPasteToast(toast)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .padding(16)
-            }
-        }
-        .animation(.easeOut(duration: 0.15), value: appState.smartPasteToast != nil)
     }
 
     // MARK: Source pane
@@ -206,24 +198,5 @@ struct MarkdownSplitView: View {
         .padding(.horizontal, 12)
         .frame(height: 32)
         .background(DesignTokens.bgElev(colorScheme))
-    }
-
-    // MARK: Smart paste toast
-
-    private func smartPasteToast(_ label: String) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(appState.accentColor)
-                .frame(width: 6, height: 6)
-            Text("Smart paste · \(label)")
-                .font(DesignTokens.font(12))
-                .foregroundStyle(DesignTokens.fg(colorScheme))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(DesignTokens.bgElev(colorScheme))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .shadow(color: DesignTokens.shadowMd, radius: 12, x: 0, y: 4)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(DesignTokens.line(colorScheme), lineWidth: 0.5))
     }
 }
